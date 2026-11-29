@@ -1720,3 +1720,55 @@ html[data-contrast="high"] .g-rank-row.is-me { border: 1px solid var(--border-co
 .cal-legend i.lv2 { background: color-mix(in srgb, var(--primary-blue) 70%, var(--surface)); box-shadow: none; }
 .cal-legend i.lv3 { background: var(--primary-blue); box-shadow: none; }
 html[data-theme="light"] .consistency-day.active.lv1 .cd-n { color: color-mix(in srgb, var(--primary-blue) 60%, #000); }
+
+/* Janelas de confirmação/aviso do site (main.js → openDialog), no lugar do
+   confirm()/alert() do navegador. Cor e ícone mudam pelo tom. */
+.dialog-overlay { z-index: 2500; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); opacity: 0; transition: opacity 0.18s ease; }
+.dialog-overlay.is-in { opacity: 1; }
+.dialog-overlay .confirm-modal {
+    --tone: var(--danger, #f0554e);
+    max-width: 400px;
+    padding: 26px 24px 22px;
+    border-radius: 24px;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    transform: translateY(12px) scale(0.97);
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dialog-overlay.is-in .confirm-modal { transform: none; }
+.dialog-overlay .confirm-modal.tone-warning { --tone: #f5a524; }
+.dialog-overlay .confirm-modal.tone-info { --tone: var(--primary-blue); }
+.dialog-icon {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 14px;
+    border-radius: 18px;
+    display: grid;
+    place-items: center;
+    color: var(--tone);
+    background: color-mix(in srgb, var(--tone) 16%, transparent);
+}
+.dialog-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+body .dialog-overlay .confirm-modal h3 { margin: 0 0 8px; font-size: 24px; }
+.dialog-overlay .confirm-message { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--text-muted); overflow-wrap: anywhere; }
+.dialog-overlay .modal-actions { margin-top: 22px; }
+.dialog-overlay .modal-actions > button { flex: 1; min-height: 46px; padding: 0 16px; cursor: pointer; }
+.dialog-overlay .modal-actions > button:focus-visible { outline: 3px solid color-mix(in srgb, var(--tone) 55%, transparent); outline-offset: 2px; }
+html[data-contrast="high"] .dialog-overlay .confirm-modal { border: 1px solid var(--border-color); }
+@media (prefers-reduced-motion: reduce) {
+    .dialog-overlay, .dialog-overlay .confirm-modal { transition: none; transform: none; }
+}
+@media (max-width: 480px) {
+    .dialog-overlay { align-items: flex-end; padding: 12px; }
+    .dialog-overlay .modal-actions { flex-direction: column-reverse; }
+}
+
+/* Toast com ícone e cor por tipo (ok / error / info) */
+.trainly-toast { display: flex; align-items: center; gap: 10px; max-width: min(90vw, 520px); padding: 11px 20px 11px 12px; text-align: left; }
+/* A regra "body > *" (seção do layout) dá width:100% a tudo que fica direto no body */
+body > .trainly-toast[role] { width: max-content; }
+.trainly-toast .toast-ic { width: 26px; height: 26px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; background: #22c55e; color: #fff; }
+.trainly-toast .toast-ic svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.trainly-toast[data-type="error"] .toast-ic { background: var(--danger, #f0554e); }
+.trainly-toast[data-type="info"] .toast-ic { background: var(--primary-blue); }
+.trainly-toast[data-type="error"] { border-color: color-mix(in srgb, var(--danger, #f0554e) 45%, transparent); }

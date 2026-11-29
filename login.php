@@ -45,12 +45,28 @@
                     <div class="input-group">
                         <div class="label-row">
                             <label for="loginPassword">Senha</label>
-                            <a href="#" class="forgot-link">Esqueceu?</a>
+                            <button type="button" class="forgot-link" id="forgotOpen">Esqueceu?</button>
                         </div>
                         <input type="password" id="loginPassword" placeholder="••••••••" required>
                     </div>
 
                     <button type="submit" class="btn-primary btn-block">Entrar na minha conta</button>
+                </form>
+
+                <!-- Recuperar senha: manda um link por e-mail (main.js → initPasswordReset).
+                     O link abre a nova-senha.php, onde a pessoa escolhe a senha nova. -->
+                <form id="forgotForm" class="auth-form" style="display: none;" novalidate>
+                    <div class="forgot-head">
+                        <h3>Recuperar senha</h3>
+                        <p>Digite o e-mail da sua conta. Vamos mandar um link para você criar uma senha nova.</p>
+                    </div>
+                    <div class="input-group">
+                        <label for="forgotEmail">E-mail</label>
+                        <input type="email" id="forgotEmail" placeholder="seu@email.com" autocomplete="email" required>
+                    </div>
+                    <p class="auth-notice" id="forgotMsg" role="status" hidden></p>
+                    <button type="submit" class="btn-primary btn-block">Enviar link</button>
+                    <button type="button" class="auth-back" id="forgotBack">Voltar para o login</button>
                 </form>
 
                 <form id="registerForm" class="auth-form" style="display: none;">
@@ -87,6 +103,8 @@
             const tabLogin = document.getElementById('tabLogin');
             const tabRegister = document.getElementById('tabRegister');
 
+            document.getElementById('forgotForm').style.display = 'none';
+            document.querySelector('.auth-tabs').style.display = '';
             if (tab === 'login') {
                 loginForm.style.display = 'flex';
                 registerForm.style.display = 'none';

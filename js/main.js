@@ -1314,21 +1314,36 @@
   }
 
   /* ---------------------------------------------------------
-     4. TOAST (inalterado)
+     4. TOAST (aviso rápido, com ícone e cor por tipo)
      --------------------------------------------------------- */
-  function showToast(message) {
+  // Aviso rápido no rodapé da tela. type: "ok" | "error" | "info".
+  // Sem type, mensagens de falha ("Não foi possível...", "Erro...") ficam vermelhas.
+  const TOAST_ICONS = {
+    ok: '<path d="m5 12 5 5 9-10"/>',
+    error: '<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>'
+  };
+  function showToast(message, type) {
+    if (!type) {
+      type = /^(não foi possível|nao foi possivel|erro|falha|sem permissão|digite|preencha|escolha|formato|a senha|as duas|imagem)/i.test(String(message).trim()) ? "error" : "ok";
+    }
     let toast = document.querySelector(".trainly-toast");
     if (!toast) {
       toast = document.createElement("div");
       toast.className = "trainly-toast";
+      toast.setAttribute("role", "status");
+      toast.setAttribute("aria-live", "polite");
+      toast.innerHTML = '<span class="toast-ic" aria-hidden="true"><svg viewBox="0 0 24 24"></svg></span><span class="toast-text"></span>';
       document.body.appendChild(toast);
     }
-    toast.textContent = message;
+    toast.dataset.type = type;
+    toast.querySelector("svg").innerHTML = TOAST_ICONS[type] || TOAST_ICONS.info;
+    toast.querySelector(".toast-text").textContent = message;
     toast.classList.remove("show");
     void toast.offsetWidth;
     toast.classList.add("show");
     clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => toast.classList.remove("show"), 3200);
+    toast._timer = setTimeout(() => toast.classList.remove("show"), type === "error" ? 4500 : 3200);
   }
 
   /* ---------------------------------------------------------
@@ -1491,9 +1506,8 @@
     if (logoutBtn) {
       logoutBtn.addEventListener("click", (e) => {
         e.preventDefault();
-        if (confirm("Tem certeza que quer sair da sua conta?")) {
-          logout();
-        }
+        confirmDialog({ title: "Sair da conta", message: "Tem certeza que quer sair da sua conta neste aparelho?", confirmLabel: "Sair", tone: "warning", icon: "logout" })
+          .then((ok) => { if (ok) logout(); });
       });
     }
   }
@@ -1880,42 +1894,79 @@
   }
 
   /* ---------------------------------------------------------
-     NOVO: Diálogo de confirmação (usado ao excluir atividade)
-     Devolve uma Promise<boolean>.
+     JANELAS DO SITE (no lugar do confirm()/alert() do navegador)
+     confirmDialog({ title, message, confirmLabel, cancelLabel, tone })
+       → Promise<boolean>. tone: "danger" (vermelho, padrão), "warning"
+       (amarelo) ou "info" (azul).
+     alertDialog({ title, message, okLabel, tone }) → Promise<void>.
+     Esc ou clicar fora = Cancelar. Enter = confirmar. O foco fica
+     preso na janela e volta para onde estava ao fechar.
      --------------------------------------------------------- */
-  function confirmDialog({ title, message, confirmLabel }) {
+  const DIALOG_ICONS = {
+    danger: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+    warning: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    logout: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/>'
+  };
+
+  function openDialog({ title, message, confirmLabel, cancelLabel, tone, icon, single }) {
+    tone = tone || "danger";
     return new Promise((resolve) => {
+      const previous = document.activeElement;
       const overlay = document.createElement("div");
-      overlay.className = "overlay open";
+      overlay.className = "overlay open dialog-overlay";
       overlay.innerHTML =
-        '<div class="modal confirm-modal">' +
-          "<h3></h3>" +
-          '<p class="confirm-message"></p>' +
+        '<div class="modal confirm-modal tone-' + tone + '" role="' + (single ? "alertdialog" : "dialog") + '" aria-modal="true" aria-labelledby="dlgTitle" aria-describedby="dlgMsg">' +
+          '<span class="dialog-icon" aria-hidden="true"><svg viewBox="0 0 24 24">' + (DIALOG_ICONS[icon || tone] || DIALOG_ICONS.info) + "</svg></span>" +
+          '<h3 id="dlgTitle"></h3>' +
+          '<p class="confirm-message" id="dlgMsg"></p>' +
           '<div class="modal-actions">' +
-            '<button class="btn-secondary" type="button" data-confirm="no">Cancelar</button>' +
-            '<button class="btn-danger" type="button" data-confirm="yes"></button>' +
+            (single ? "" : '<button class="btn-secondary" type="button" data-confirm="no"></button>') +
+            '<button class="' + (tone === "danger" ? "btn-danger" : "btn-primary") + '" type="button" data-confirm="yes"></button>' +
           "</div>" +
         "</div>";
-      overlay.querySelector("h3").textContent = title;
-      overlay.querySelector(".confirm-message").textContent = message;
-      overlay.querySelector('[data-confirm="yes"]').textContent = confirmLabel || "Confirmar";
+      overlay.querySelector("h3").textContent = title || "";
+      overlay.querySelector(".confirm-message").textContent = message || "";
+      overlay.querySelector('[data-confirm="yes"]').textContent = confirmLabel || (single ? "Entendi" : "Confirmar");
+      const noBtn = overlay.querySelector('[data-confirm="no"]');
+      if (noBtn) noBtn.textContent = cancelLabel || "Cancelar";
       document.body.appendChild(overlay);
+      const lockScroll = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      requestAnimationFrame(() => overlay.classList.add("is-in"));
+
+      const buttons = [...overlay.querySelectorAll("button")];
+      // Em ação perigosa o foco começa no "Cancelar" (Enter sem querer não apaga nada)
+      (tone === "danger" && noBtn ? noBtn : buttons[buttons.length - 1]).focus();
 
       function finish(result) {
+        document.removeEventListener("keydown", onKey, true);
+        document.body.style.overflow = lockScroll;
         overlay.remove();
-        document.removeEventListener("keydown", onKey);
+        if (previous && previous.focus) previous.focus();
         resolve(result);
       }
-      function onKey(e) { if (e.key === "Escape") finish(false); }
-      document.addEventListener("keydown", onKey);
-
+      function onKey(e) {
+        if (e.key === "Escape") { e.preventDefault(); finish(single ? true : false); }
+        else if (e.key === "Tab") {
+          // Mantém o Tab dentro da janela
+          const i = buttons.indexOf(document.activeElement);
+          const next = e.shiftKey ? (i <= 0 ? buttons.length - 1 : i - 1) : (i + 1) % buttons.length;
+          buttons[next].focus();
+          e.preventDefault();
+        }
+      }
+      document.addEventListener("keydown", onKey, true);
       overlay.addEventListener("click", (e) => {
-        if (e.target === overlay) return finish(false);
+        if (e.target === overlay) return finish(single ? true : false);
         const btn = e.target.closest("[data-confirm]");
         if (btn) finish(btn.dataset.confirm === "yes");
       });
     });
   }
+
+  function confirmDialog(opts) { return openDialog(Object.assign({}, opts, { single: false })); }
+  function alertDialog(opts) { return openDialog(Object.assign({ tone: "info" }, opts, { single: true })).then(() => undefined); }
 
   /* ---------------------------------------------------------
      NOVO: Modal de registrar atividade manualmente (dashboard)
@@ -3916,7 +3967,12 @@
         e.stopPropagation();
         const id = delBtn.dataset.deleteRoute;
         const route = allRoutes.find((r) => String(r.id) === id);
-        if (!confirm('Tem certeza que quer apagar a rota "' + (route ? route.name : "") + '"?')) return;
+        const okRoute = await confirmDialog({
+          title: "Apagar rota",
+          message: 'A rota "' + (route ? route.name : "") + '" vai sumir do Explorar para todo mundo. Essa ação não pode ser desfeita.',
+          confirmLabel: "Apagar rota"
+        });
+        if (!okRoute) return;
         try {
           await deleteRoute(id);
           showToast("Rota apagada.");
@@ -3931,9 +3987,10 @@
   /* ---------------------------------------------------------
      9. AUTENTICAÇÃO (login.php) + guarda de rota
      --------------------------------------------------------- */
-  // Páginas que abrem sem login: o login e a página de boas-vindas
-  // (index.php, que também abre só pelo endereço da pasta, terminado em "/").
-  const PUBLIC_PAGES = ["login.php", "index.php"];
+  // Páginas que abrem sem login: o login, a página de boas-vindas
+  // (index.php, que também abre só pelo endereço da pasta, terminado em "/")
+  // e a nova-senha.php (aberta pelo link de "Esqueceu a senha?").
+  const PUBLIC_PAGES = ["login.php", "index.php", "nova-senha.php"];
 
   function isPublicPage() {
     const path = location.pathname;
@@ -3979,6 +4036,170 @@
         }
       });
     }
+  }
+
+  /* ---------------------------------------------------------
+     ESQUECEU A SENHA
+     1) login.php: "Esqueceu?" abre o formulário, o Supabase manda um
+        e-mail com um link (resetPasswordForEmail).
+     2) nova-senha.php: o link abre essa página já com uma sessão de
+        recuperação; a pessoa escolhe a senha nova (updateUser).
+     No Supabase, o endereço da nova-senha.php precisa estar em
+     Authentication → URL Configuration → Redirect URLs.
+     --------------------------------------------------------- */
+  function authClient() {
+    return window.TrainlySupabase && window.TrainlySupabase.client;
+  }
+
+  function setNotice(el, text, kind) {
+    if (!el) return;
+    el.textContent = text;
+    el.className = "auth-notice" + (kind ? " is-" + kind : "");
+    el.hidden = !text;
+  }
+
+  function initPasswordReset() {
+    // ---- Parte 1: login.php ----
+    const forgotForm = document.getElementById("forgotForm");
+    if (forgotForm) {
+      const loginForm = document.getElementById("loginForm");
+      const registerForm = document.getElementById("registerForm");
+      const tabs = document.querySelector(".auth-tabs");
+      const emailIn = document.getElementById("forgotEmail");
+      const msg = document.getElementById("forgotMsg");
+      const btn = forgotForm.querySelector("button[type=submit]");
+
+      const show = (forgot) => {
+        forgotForm.style.display = forgot ? "flex" : "none";
+        loginForm.style.display = forgot ? "none" : "flex";
+        if (registerForm) registerForm.style.display = "none";
+        if (tabs) tabs.style.display = forgot ? "none" : "";
+        if (forgot) {
+          emailIn.value = emailIn.value || document.getElementById("loginEmail").value.trim();
+          setNotice(msg, "");
+          emailIn.focus();
+        } else {
+          document.getElementById("loginEmail").focus();
+        }
+      };
+      document.getElementById("forgotOpen").addEventListener("click", () => show(true));
+      document.getElementById("forgotBack").addEventListener("click", () => show(false));
+      // login.php?recuperar → abre direto (vem do botão "Pedir outro link")
+      if (new URLSearchParams(location.search).has("recuperar")) show(true);
+
+      forgotForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const email = emailIn.value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          setNotice(msg, "Digite um e-mail válido.", "error");
+          emailIn.focus();
+          return;
+        }
+        const sb = authClient();
+        if (!sb) { setNotice(msg, "Não foi possível conectar. Tente de novo.", "error"); return; }
+        btn.disabled = true;
+        btn.textContent = "Enviando...";
+        try {
+          const { error } = await sb.auth.resetPasswordForEmail(email, {
+            redirectTo: new URL("nova-senha.php", location.href).href
+          });
+          if (error) throw error;
+          // Mesma mensagem existindo ou não a conta (não dá pistas de quais e-mails têm cadastro)
+          setNotice(msg, "Pronto! Se existir uma conta com " + email + ", você vai receber um e-mail com o link em alguns minutos. Olhe também o spam.", "ok");
+          btn.textContent = "Enviar de novo";
+        } catch (err) {
+          const tooMany = err && (err.status === 429 || /rate|seconds/i.test(err.message || ""));
+          setNotice(msg, tooMany
+            ? "Muitos pedidos seguidos. Espere alguns minutos e tente de novo."
+            : "Não foi possível enviar o e-mail agora. Tente de novo.", "error");
+          btn.textContent = "Enviar link";
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    }
+
+    // ---- Parte 2: nova-senha.php ----
+    const resetForm = document.getElementById("resetForm");
+    if (!resetForm) return;
+    const intro = document.getElementById("resetIntro");
+    const msg = document.getElementById("resetMsg");
+    const done = document.getElementById("resetDone");
+    const doneMsg = document.getElementById("resetDoneMsg");
+    const doneBtn = document.getElementById("resetDoneBtn");
+    const pass = document.getElementById("resetPassword");
+    const confirm = document.getElementById("resetConfirm");
+    const sb = authClient();
+    const saved = window.__trainlyRecovery || { hash: "", search: "" };
+    const params = new URLSearchParams((saved.hash || "").replace(/^#/, "") + "&" + (saved.search || "").replace(/^\?/, ""));
+    let decided = false;
+
+    const showForm = () => {
+      if (decided) return;
+      decided = true;
+      intro.textContent = "Escolha uma senha nova para a sua conta.";
+      resetForm.hidden = false;
+      pass.focus();
+    };
+    const showInvalid = (text) => {
+      if (decided) return;
+      decided = true;
+      intro.textContent = "Não deu para usar esse link.";
+      setNotice(doneMsg, text, "error");
+      doneBtn.textContent = "Pedir outro link";
+      doneBtn.href = "login.php?recuperar";
+      done.hidden = false;
+    };
+
+    if (params.get("error") || params.get("error_code")) {
+      const expired = /expired/i.test(params.get("error_code") || "") || /expired/i.test(params.get("error_description") || "");
+      showInvalid(expired
+        ? "O link venceu. Por segurança ele vale por pouco tempo e só pode ser usado uma vez."
+        : "Esse link é inválido ou já foi usado.");
+      return;
+    }
+    if (!sb) { showInvalid("Não foi possível conectar. Tente de novo."); return; }
+
+    sb.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") showForm();
+    });
+    // Se o evento já passou antes deste código rodar, confere a sessão
+    const cameFromEmail = params.get("type") === "recovery" || params.has("access_token") || params.has("code");
+    setTimeout(async () => {
+      if (decided) return;
+      const { data } = await sb.auth.getSession();
+      if (data && data.session && cameFromEmail) showForm();
+      else showInvalid("Abra esta página pelo link que chegou no seu e-mail.");
+    }, 1500);
+
+    document.getElementById("resetShow").addEventListener("change", (e) => {
+      pass.type = confirm.type = e.target.checked ? "text" : "password";
+    });
+
+    resetForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (pass.value.length < 8) { setNotice(msg, "A senha precisa ter no mínimo 8 caracteres.", "error"); pass.focus(); return; }
+      if (pass.value !== confirm.value) { setNotice(msg, "As duas senhas não são iguais.", "error"); confirm.focus(); return; }
+      const btn = resetForm.querySelector("button[type=submit]");
+      btn.disabled = true;
+      btn.textContent = "Salvando...";
+      try {
+        const { error } = await sb.auth.updateUser({ password: pass.value });
+        if (error) throw error;
+        resetForm.hidden = true;
+        intro.textContent = "Tudo certo!";
+        setNotice(doneMsg, "Sua senha foi alterada. Você já está conectado.", "ok");
+        doneBtn.textContent = "Ir para o início";
+        doneBtn.href = "dashboard.php";
+        done.hidden = false;
+        doneBtn.focus();
+      } catch (err) {
+        const same = /different from the old|same/i.test((err && err.message) || "");
+        setNotice(msg, same ? "A senha nova precisa ser diferente da antiga." : "Não foi possível salvar a senha. Tente de novo.", "error");
+        btn.disabled = false;
+        btn.textContent = "Salvar nova senha";
+      }
+    });
   }
 
   /* ---------------------------------------------------------
@@ -4258,7 +4479,14 @@
       const leaveBtn = document.getElementById("leaveClubBtn");
       if (leaveBtn) {
         leaveBtn.addEventListener("click", async () => {
-          if (!confirm("Tem certeza que quer sair do clube \"" + club.name + "\"?")) return;
+          const okLeave = await confirmDialog({
+            title: "Sair do clube",
+            message: 'Você vai sair do clube "' + club.name + '". Para voltar, vai precisar do código de convite de novo.',
+            confirmLabel: "Sair do clube",
+            tone: "warning",
+            icon: "logout"
+          });
+          if (!okLeave) return;
           try {
             await leaveClub(club.id);
             showToast("Você saiu do clube.");
@@ -4278,7 +4506,12 @@
       const deleteClubBtn = document.getElementById("deleteClubBtn");
       if (deleteClubBtn) {
         deleteClubBtn.addEventListener("click", async () => {
-          if (!confirm('Tem certeza que quer apagar o clube "' + club.name + '"? Essa ação não pode ser desfeita.')) return;
+          const okDelete = await confirmDialog({
+            title: "Apagar clube",
+            message: 'O clube "' + club.name + '", os membros e os desafios dele serão apagados. Essa ação não pode ser desfeita.',
+            confirmLabel: "Apagar clube"
+          });
+          if (!okDelete) return;
           try {
             await deleteClub(club.id);
             showToast("Clube apagado.");
@@ -4829,7 +5062,7 @@
     const logoutBtn = document.getElementById("accLogout");
     if (logoutBtn) {
       logoutBtn.addEventListener("click", async () => {
-        const ok = await confirmDialog({ title: "Sair da conta", message: "Tem certeza que quer sair da sua conta neste aparelho?", confirmLabel: "Sair" });
+        const ok = await confirmDialog({ title: "Sair da conta", message: "Tem certeza que quer sair da sua conta neste aparelho?", confirmLabel: "Sair", tone: "warning", icon: "logout" });
         if (ok) logout();
       });
     }
@@ -4865,6 +5098,7 @@
     if (isPublicPage()) {
       initNavbar();
       initAuthForms();
+      initPasswordReset();
       return;
     }
 
@@ -4887,5 +5121,5 @@
     initNavbarAvatar();
   });
 
-  window.Trainly = { getData, levelInfo, xpFromActivity, showToast, logout };
+  window.Trainly = { getData, levelInfo, xpFromActivity, showToast, logout, confirm: confirmDialog, alert: alertDialog };
 })();

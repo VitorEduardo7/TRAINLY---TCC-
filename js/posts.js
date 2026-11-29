@@ -6,12 +6,18 @@
 (function () {
   "use strict";
 
-  function showToast(msg) {
-    if (window.Trainly && window.Trainly.showToast) {
-      window.Trainly.showToast(msg);
-    } else {
-      alert(msg);
-    }
+  function showToast(msg, type) {
+    if (window.Trainly && window.Trainly.showToast) window.Trainly.showToast(msg, type);
+  }
+
+  // Janela de confirmação do próprio site (main.js); sem ela, não apaga nada
+  function askDelete() {
+    if (!window.Trainly || !window.Trainly.confirm) return Promise.resolve(false);
+    return window.Trainly.confirm({
+      title: "Apagar publicação",
+      message: "Essa publicação, as curtidas e os comentários dela vão ser apagados. Essa ação não pode ser desfeita.",
+      confirmLabel: "Apagar"
+    });
   }
 
   // Mesmo caminho do main.js: tudo passa por js/api/ (Supabase)
@@ -234,7 +240,7 @@
       const deleteBtn = item.querySelector(".post-delete-btn");
       if (deleteBtn) {
         deleteBtn.addEventListener("click", async () => {
-          if (!confirm("Apagar essa publicação?")) return;
+          if (!(await askDelete())) return;
           try {
             await deletePost(postId);
             item.remove();
@@ -324,7 +330,7 @@
       if (deleteBtn) {
         deleteBtn.addEventListener("click", async (e) => {
           e.stopPropagation();
-          if (!confirm("Apagar essa publicação?")) return;
+          if (!(await askDelete())) return;
           try {
             await deletePost(postId);
             item.remove();
